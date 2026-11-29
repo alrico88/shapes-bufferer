@@ -7,9 +7,10 @@ import type {
   MultiPolygon,
   Polygon,
 } from "geojson";
-import buffer from "@turf/buffer";
-import difference from "@turf/difference";
-import union from "@turf/union";
+import { buffer } from "@turf/buffer";
+import { difference } from "@turf/difference";
+import { featureCollection } from "@turf/helpers";
+import { union } from "@turf/union";
 
 export interface BufferRingRange {
   from: number;
@@ -113,7 +114,7 @@ function validateRingRange(range: BufferRingRange): void {
 function bufferGeometryFeature(
   feature: Feature<Geometry, GeoJsonProperties>,
   kilometers: number,
-): Feature<Polygon | MultiPolygon | null, GeoJsonProperties> {
+): Feature<Polygon | MultiPolygon, GeoJsonProperties> | undefined {
   return buffer(feature, kilometers, {
     units: "kilometers",
   });
@@ -122,27 +123,26 @@ function bufferGeometryFeature(
 function mergePolygons(
   polygons: Feature<Polygon | MultiPolygon, GeoJsonProperties>[],
 ): Feature<Polygon | MultiPolygon, GeoJsonProperties> | null {
-  return polygons.reduce<Feature<Polygon | MultiPolygon, GeoJsonProperties> | null>(
-    (merged, polygon) => {
-      if (!merged) {
-        return polygon;
-      }
+  if (polygons.length === 0) {
+    return null;
+  }
 
-      return union(merged, polygon);
-    },
-    null,
-  );
+  if (polygons.length === 1) {
+    return polygons[0];
+  }
+
+  return union(featureCollection(polygons));
 }
 
 function bufferFeatureCollection(
-  featureCollection: FeatureCollection<Geometry, GeoJsonProperties>,
+  collection: FeatureCollection<Geometry, GeoJsonProperties>,
   distance: number,
 ): Feature<Polygon | MultiPolygon, GeoJsonProperties> | null {
-  const bufferedFeatures = featureCollection.features
+  const bufferedFeatures = collection.features
     .map((feature) => bufferGeometryFeature(feature, distance))
     .filter(
       (feature): feature is Feature<Polygon | MultiPolygon, GeoJsonProperties> =>
-        feature.geometry !== null,
+        feature?.geometry != null,
     );
 
   return mergePolygons(bufferedFeatures);
@@ -159,14 +159,14 @@ export function bufferGeoJSON(
   geoJSON: BufferGeoJSONInput,
   distances: number[],
 ): FeatureCollection<Polygon | MultiPolygon | null, BufferGeoJSONProperties> {
-  const featureCollection = normalizeGeoJSON(geoJSON);
+  const collection = normalizeGeoJSON(geoJSON);
 
   return {
     type: "FeatureCollection",
     features: distances.map((distance) => {
       validateDistance(distance);
 
-      const geometry = bufferFeatureCollection(featureCollection, distance)?.geometry ?? null;
+      const geometry = bufferFeatureCollection(collection, distance)?.geometry ?? null;
 
       return {
         type: "Feature",
@@ -193,17 +193,19 @@ export function bufferGeoJSONRings(
   geoJSON: BufferGeoJSONInput,
   ranges: BufferRingRange[],
 ): FeatureCollection<Polygon | MultiPolygon | null, BufferGeoJSONRingProperties> {
-  const featureCollection = normalizeGeoJSON(geoJSON);
+  const collection = normalizeGeoJSON(geoJSON);
 
   return {
     type: "FeatureCollection",
     features: ranges.map((range) => {
       validateRingRange(range);
 
-      const outerBuffer = bufferFeatureCollection(featureCollection, range.to);
-      const innerBuffer =
-        range.from === 0 ? null : bufferFeatureCollection(featureCollection, range.from);
-      const ring = outerBuffer && innerBuffer ? difference(outerBuffer, innerBuffer) : outerBuffer;
+      const outerBuffer = bufferFeatureCollection(collection, range.to);
+      const innerBuffer = range.from === 0 ? null : bufferFeatureCollection(collection, range.from);
+      const ring =
+        outerBuffer && innerBuffer
+          ? difference(featureCollection([outerBuffer, innerBuffer]))
+          : outerBuffer;
       const geometry = ring?.geometry ?? null;
 
       return {
