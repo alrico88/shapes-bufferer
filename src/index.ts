@@ -1,6 +1,11 @@
 import type { Feature, GeoJsonProperties, MultiPolygon, Polygon } from "geojson";
-import buffer from "@turf/buffer";
-import { BBox, BBoxToGeoJSONFeature, getGeohashBBox, getGeoJSONBBox } from "bbox-helper-functions";
+import { buffer } from "@turf/buffer";
+import {
+  type BBox,
+  BBoxToGeoJSONFeature,
+  getGeohashBBox,
+  getGeoJSONBBox,
+} from "bbox-helper-functions";
 
 export * from "./geojson-bufferer";
 
@@ -22,7 +27,7 @@ export function bufferFeature(
 ): Feature<Polygon | MultiPolygon | null, GeoJsonProperties> {
   return buffer(feature, kilometers, {
     units: "kilometers",
-  });
+  }) as Feature<Polygon | MultiPolygon | null, GeoJsonProperties>;
 }
 
 /**
